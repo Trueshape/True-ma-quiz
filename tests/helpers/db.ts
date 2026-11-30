@@ -9,6 +9,7 @@ export async function createDb(options: { upTo?: string } = {}): Promise<PGlite>
   await db.exec(`
     CREATE ROLE anon NOLOGIN;
     CREATE ROLE authenticated NOLOGIN;
+    CREATE ROLE service_role NOLOGIN;
     CREATE PUBLICATION supabase_realtime;
     CREATE SCHEMA auth;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
@@ -42,7 +43,7 @@ export async function createDb(options: { upTo?: string } = {}): Promise<PGlite>
   return db;
 }
 
-export async function asRole<T>(db: PGlite, role: 'anon' | 'authenticated', claims: { sub?: string; nickname?: string }, fn: () => Promise<T>): Promise<T> {
+export async function asRole<T>(db: PGlite, role: 'anon' | 'authenticated' | 'service_role', claims: { sub?: string; nickname?: string }, fn: () => Promise<T>): Promise<T> {
   await db.exec(`SET ROLE ${role}`);
   const jwt = claims.sub ? JSON.stringify({ sub: claims.sub, user_metadata: { nickname: claims.nickname } }) : '';
   await db.query(`SELECT set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false)`, [claims.sub ?? '', jwt]);

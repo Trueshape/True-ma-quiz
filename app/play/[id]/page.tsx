@@ -428,6 +428,7 @@ export default function PlayPage() {
             timeLeft={timeLeft}
             hasAnswered={hasAnswered}
             onSubmit={submitNewTypeAnswer}
+            live={{ sessionId, playerId: player.id }}
           />
         )}
 

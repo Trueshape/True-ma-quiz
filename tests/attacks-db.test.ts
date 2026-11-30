@@ -294,3 +294,53 @@ describe('questions as a player receives them', () => {
     expect(res.rows).toHaveLength(0);
   });
 });
+
+describe('De-zoom and Blocky pictures in a live game', () => {
+  let gameId: string;
+  let host: string;
+  let ann: Json;
+  const picture = 'https://x.test/eiffel.jpg';
+  const asServer = <T,>(fn: () => Promise<T>) => asRole(db, 'service_role', {}, fn);
+
+  beforeAll(async () => {
+    const quiz = (await asUser(ALICE, () => call('create_quiz', ['Foto', null, null]))).quiz.id;
+    await asUser(ALICE, () =>
+      call('save_quiz', [quiz, null, { title: 'Foto' }, [
+        { type: 'blocky', prompt: 'Cosa?', options: [], image_url: picture, open_answers: ['Torre Eiffel'], time_limit_ms: 30000, points_value: 1000, reveal_config: { tiles: 16, cols: 4, rows: 4 } },
+        mc,
+      ]])
+    );
+    const s = await asUser(ALICE, () => call('create_session', [quiz, 'PIC234']));
+    gameId = s.session.id;
+    host = s.host_token;
+    ann = await asAnon(() => call('join_session_by_code', ['PIC234', 'Ann']));
+    await asAnon(() => call('host_update_session', [gameId, host, 'question', 0, true, true, false, false]));
+  });
+
+  it('while the question runs, players do not receive the picture', async () => {
+    const qs = await asAnon(() => call('player_get_questions', [gameId, ann.player.id, ann.token]));
+    expect(qs[0].image_url).toBeNull();
+    expect(JSON.stringify(qs)).not.toContain('eiffel.jpg');
+  });
+
+  it('only the server can read the picture of the running question, for a real player', async () => {
+    const src = await asServer(() => call('player_reveal_source', [gameId, ann.player.id, ann.token]));
+    expect(src).toMatchObject({ type: 'blocky', image_url: picture, time_limit_ms: 30000 });
+    expect(src.elapsed_ms).toBeGreaterThanOrEqual(0);
+    expect(await asAnon(() => failure(call('player_reveal_source', [gameId, ann.player.id, ann.token])))).toContain('permission denied');
+    expect(await asUser(ALICE, () => failure(call('player_reveal_source', [gameId, ann.player.id, ann.token])))).toContain('permission denied');
+    expect(await asServer(() => failure(call('player_reveal_source', [gameId, ann.player.id, NIL])))).toContain('invalid_player');
+  });
+
+  it('the server gets nothing for other question types or when no question runs', async () => {
+    await asAnon(() => call('host_update_session', [gameId, host, 'question', 1, true, false, false, false]));
+    expect(await asServer(() => failure(call('player_reveal_source', [gameId, ann.player.id, ann.token])))).toContain('not_available');
+    await asAnon(() => call('host_update_session', [gameId, host, 'leaderboard', 0, false, false, false, false]));
+    expect(await asServer(() => failure(call('player_reveal_source', [gameId, ann.player.id, ann.token])))).toContain('not_available');
+  });
+
+  it('once the question ends, players get the picture with the solution', async () => {
+    const qs = await asAnon(() => call('player_get_questions', [gameId, ann.player.id, ann.token]));
+    expect(qs[0].image_url).toBe(picture);
+  });
+});

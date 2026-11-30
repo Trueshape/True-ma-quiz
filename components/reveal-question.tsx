@@ -9,6 +9,7 @@ import {
 } from '@/lib/reveal';
 import { computeOpenPoints } from '@/lib/supabase';
 import { seededOrder } from '@/lib/seeded';
+import { ServerRevealImage } from '@/components/server-reveal-image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
@@ -181,8 +182,12 @@ export function BlockyImage({
         if (style === 'solid') {
           ctx.fillStyle = '#334155';
           ctx.fillRect(x, y, t, t);
-        } else if (style === 'shuffle') {
+        } else if (style === 'shuffle' && mixed.length > 1) {
           drawTile(sourceOf.get(i) ?? i, x, y);
+        } else if (style === 'shuffle') {
+          // The last covered tile would show itself: plain colour instead.
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x, y, t, t);
         } else if (style === 'cards') {
           drawCardBack(x, y);
         } else if (noise) {
@@ -313,9 +318,11 @@ function TimerBar({ timeLeft, limit, label }: { timeLeft: number; limit: number;
 
 /** What a player sees and answers (live game and practice). */
 export function NewTypeQuestionView({
-  question, questionNumber, totalQuestions, timeLeft, hasAnswered, onSubmit,
+  question, questionNumber, totalQuestions, timeLeft, hasAnswered, onSubmit, live,
 }: {
   question: Question; questionNumber: number; totalQuestions: number; timeLeft: number; hasAnswered: boolean; onSubmit: (a: NewTypeAnswer) => void;
+  /** Live game: when the picture is not sent (it is the answer), the server draws the revealed part. */
+  live?: { sessionId: string; playerId: string };
 }) {
   const [text, setText] = useState('');
   const [blanks, setBlanks] = useState<string[]>([]);
@@ -336,7 +343,11 @@ export function NewTypeQuestionView({
             <BlanksInputs question={question} values={blanks} onChange={setBlanks} disabled={hasAnswered} onEnter={submit} elapsedMs={elapsed} />
           ) : (
             <>
-              <RevealImage question={question} elapsedMs={elapsed} className="max-h-[50vh]" />
+              {question.image_url || !live ? (
+                <RevealImage question={question} elapsedMs={elapsed} className="max-h-[50vh]" />
+              ) : (
+                <ServerRevealImage question={question} elapsedMs={elapsed} sessionId={live.sessionId} playerId={live.playerId} className="max-h-[50vh]" />
+              )}
               <h2 className="text-xl md:text-2xl font-bold text-center">{question.prompt}</h2>
               <input
                 value={text}

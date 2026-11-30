@@ -9,9 +9,13 @@
     (the same rule as the quizzes table). Hosts, the editor and practice keep working.
   - player_get_questions: what a player of a game receives. Questions that have not ended
     yet come without their answers (right option, accepted answers, slider value, right
-    order, solution picture); a fill-the-blanks sentence comes with each missing word
+    order, solution picture, and the picture of De-zoom and Blocky, which is the answer); a
+    fill-the-blanks sentence comes with each missing word
     masked, showing only the letters the hints have given so far. Once a question ends
     (leaderboard) its answers are included.
+
+  - player_reveal_source: for the server only. It gives the picture of the running De-zoom
+    or Blocky question to app/api/reveal, which sends players only the revealed part.
 
   Known limit: a quiz made by a guest stays readable from the table (the guest editor reads
   it), so in games of guest quizzes a determined player can still read the answers.
@@ -111,6 +115,7 @@ BEGIN
                'slider_answer', NULL,
                'reorder_correct_order', NULL,
                'solution_image_url', NULL,
+               'image_url', CASE WHEN (x.q).type IN ('dezoom', 'blocky') THEN NULL ELSE (x.q).image_url END,
                'prompt', CASE WHEN (x.q).type = 'blanks'
                               THEN g_mask_blanks((x.q).prompt, (x.q).reveal_config,
                                                  CASE WHEN x.idx = v_sess.current_question_index THEN v_elapsed ELSE 0 END)
@@ -133,3 +138,36 @@ END $$;
 REVOKE ALL ON FUNCTION g_mask_blanks(text, jsonb, int) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION player_get_questions(uuid, uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION player_get_questions(uuid, uuid, uuid) TO anon, authenticated;
+
+-- For the server only (service role): the picture and timing of the running De-zoom or
+-- Blocky question of a game, after checking the player. The server draws the revealed part
+-- (app/api/reveal); players never receive the picture itself while the question runs.
+CREATE OR REPLACE FUNCTION player_reveal_source(p_session_id uuid, p_player_id uuid, p_token uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_sess sessions;
+  v_q questions;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM player_secrets ps JOIN players p ON p.id = ps.player_id
+    WHERE ps.player_id = p_player_id AND ps.token = p_token AND p.session_id = p_session_id
+  ) THEN
+    RAISE EXCEPTION 'invalid_player' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_sess FROM sessions WHERE id = p_session_id;
+  IF v_sess.status <> 'question' OR v_sess.question_started_at IS NULL THEN
+    RAISE EXCEPTION 'not_available' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT * INTO v_q FROM questions WHERE quiz_id = v_sess.quiz_id
+    ORDER BY position, created_at, id OFFSET v_sess.current_question_index LIMIT 1;
+  IF NOT FOUND OR v_q.type NOT IN ('dezoom', 'blocky') OR v_q.image_url IS NULL THEN
+    RAISE EXCEPTION 'not_available' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN jsonb_build_object(
+    'question_id', v_q.id, 'type', v_q.type, 'image_url', v_q.image_url, 'reveal_config', v_q.reveal_config,
+    'time_limit_ms', v_q.time_limit_ms,
+    'elapsed_ms', GREATEST(0, floor(extract(epoch FROM (clock_timestamp() - v_sess.question_started_at)) * 1000))::int);
+END $$;
+
+REVOKE ALL ON FUNCTION player_reveal_source(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION player_reveal_source(uuid, uuid, uuid) TO service_role;

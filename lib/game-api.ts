@@ -252,3 +252,29 @@ export async function getPlayerQuestions(sessionId: string, playerId: string, qu
   const { data } = await supabase.from('questions').select('*').eq('quiz_id', quizId).order('position', { ascending: true });
   return (data ?? []) as Question[];
 }
+
+export type RevealFrame = { url: string; scaleFrom: number; focusX: number; focusY: number; stepMs: number };
+
+/**
+ * Live games: the revealed part of the running De-zoom or Blocky picture, drawn by the
+ * server (app/api/reveal). The caller revokes `url` (an object URL) when it is replaced.
+ */
+export async function fetchRevealFrame(sessionId: string, playerId: string): Promise<RevealFrame | null> {
+  const token = getPlayerToken(sessionId);
+  if (!token) return null;
+  const res = await fetch('/api/reveal', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId, playerId, token }),
+    cache: 'no-store',
+  }).catch(() => null);
+  if (!res || !res.ok) return null;
+  const [fx, fy] = (res.headers.get('x-focus') ?? '0.5,0.5').split(',').map(Number);
+  return {
+    url: URL.createObjectURL(await res.blob()),
+    scaleFrom: Number(res.headers.get('x-scale-from') ?? 1) || 1,
+    focusX: fx,
+    focusY: fy,
+    stepMs: Number(res.headers.get('x-step-ms') ?? 0),
+  };
+}

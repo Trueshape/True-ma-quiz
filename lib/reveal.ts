@@ -41,6 +41,8 @@ export type RevealConfig = Partial<DezoomConfig & Omit<BlockyConfig, 'cols' | 'r
   grid?: number;
 };
 
+/** Live games: a De-zoom frame from the server covers the view one step ahead; the browser zooms out to it during the step. */
+export const DEZOOM_STEP_MS = 1000;
 export const MAX_BLANKS = 5;
 export const MIN_REVEAL_FACTOR = 0.1;
 export const MIN_TILES = 4;
