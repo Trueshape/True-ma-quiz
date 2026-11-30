@@ -26,6 +26,8 @@ import { QuizStatsCard } from '@/components/game-stats';
 
 type QuestionDraft = {
   id?: string;
+  /** Stable identity of the card in this browser (never saved): React key, so a card keeps its own state when questions move. */
+  key: string;
   type: QuestionType;
   prompt: string;
   options: string[];
@@ -132,6 +134,7 @@ export default function QuizEditorPage() {
     setQuestions(
       ((qs || []) as Question[]).map((x) => ({
         id: x.id,
+        key: x.id,
         type: x.type,
         prompt: x.prompt,
         options: x.options,
@@ -178,6 +181,7 @@ export default function QuizEditorPage() {
 
   const addQuestion = (type: QuestionType) => {
     const newQ: QuestionDraft = {
+      key: crypto.randomUUID(),
       type,
       prompt: '',
       options: type === 'tf' ? [...TF_OPTIONS] : type === 'mc' ? ['', '', '', ''] : type === 'reorder' ? ['', '', ''] : [],
@@ -218,7 +222,7 @@ export default function QuizEditorPage() {
   const duplicateQuestion = (idx: number) => {
     setQuestions((qs) => {
       const { id: _id, ...copy } = qs[idx];
-      const next = [...qs.slice(0, idx + 1), { ...copy }, ...qs.slice(idx + 1)];
+      const next = [...qs.slice(0, idx + 1), { ...copy, key: crypto.randomUUID() }, ...qs.slice(idx + 1)];
       return next.map((q, i) => ({ ...q, position: i }));
     });
   };
@@ -479,7 +483,7 @@ export default function QuizEditorPage() {
             <div className="space-y-4">
               {questions.map((q, idx) => (
                 <QuestionCard
-                  key={idx}
+                  key={q.key}
                   question={q}
                   index={idx}
                   total={questions.length}
