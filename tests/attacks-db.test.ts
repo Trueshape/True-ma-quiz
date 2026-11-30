@@ -147,9 +147,7 @@ describe('cheating in a live game', () => {
     await db.query(`update questions set type = 'mc', open_answers = null where quiz_id = $1`, [privateQuiz]);
   });
 
-  // KNOWN WEAKNESS: the questions table is readable by everyone, right answers included,
-  // so a player can read them through the API (or the browser's network tab) mid-question.
-  it.fails('a player cannot read the right answer while the question is running', async () => {
+  it('a player cannot read the right answer of a private quiz from the questions table', async () => {
     const res = await asAnon(() => db.query<{ correct_index: number }>(`select correct_index from questions where quiz_id = $1`, [privateQuiz]));
     expect(res.rows).toHaveLength(0);
   });
@@ -175,13 +173,12 @@ describe('other people\'s quizzes', () => {
     expect(err).toContain('not_allowed');
   });
 
-  // KNOWN WEAKNESS: sessions are readable by everyone and show the quiz id; with it, the
-  // questions of a private quiz that was played can be read by anyone.
-  it.fails('the questions of a private quiz stay private', async () => {
+  it('the questions of a private quiz stay private even after it was played', async () => {
     const leaked = await asAnon(() => db.query<{ quiz_id: string }>(`select quiz_id from sessions`));
     const ids = leaked.rows.map((r) => r.quiz_id);
-    const res = await asAnon(() => db.query(`select prompt from questions where quiz_id = any($1)`, [ids]));
-    expect(res.rows.filter((r: Json) => r.prompt === 'Capitale?' && ids.includes(privateQuiz))).toHaveLength(0);
+    expect(ids).toContain(privateQuiz); // the quiz id itself is public: it is in the sessions table
+    const res = await asAnon(() => db.query(`select prompt from questions where quiz_id = $1`, [privateQuiz]));
+    expect(res.rows).toHaveLength(0);
   });
 });
 
@@ -224,5 +221,76 @@ describe('accounts', () => {
       const err = await asUser(BOB, () => failure(db.query(`insert into storage.objects(bucket_id, name) values ($1, $2)`, [bucket, `${ALICE}/x.jpg`])));
       expect(err).toContain('row-level security');
     }
+  });
+});
+
+describe('questions as a player receives them', () => {
+  let gameId: string;
+  let host: string;
+  let ann: Json;
+  const blanks = {
+    type: 'blanks', prompt: 'La capitale della {{Francia|France}} è {{Parigi}}', options: [], time_limit_ms: 30000, points_value: 1000,
+    reveal_config: { hint: 'first', letter_every_ms: 5000 },
+  };
+  const questionsFor = (p: Json) => asAnon(() => call('player_get_questions', [gameId, p.player.id, p.token]));
+  const setStatus = (status: string, index: number, timer = false) =>
+    asAnon(() => call('host_update_session', [gameId, host, status, index, timer, false, false, false]));
+
+  beforeAll(async () => {
+    const quiz = (await asUser(ALICE, () => call('create_quiz', ['Partita', null, null]))).quiz.id;
+    await asUser(ALICE, () =>
+      call('save_quiz', [quiz, null, { title: 'Partita' }, [
+        { ...mc, correct_indices: [1, 2], solution_image_url: 'https://x.test/sol.jpg' },
+        { type: 'open', prompt: 'Fiume?', options: [], open_answers: ['Tevere'], time_limit_ms: 20000, points_value: 1000 },
+        { type: 'slider', prompt: 'Anno?', options: [], slider_min: 0, slider_max: 100, slider_answer: 42, time_limit_ms: 20000, points_value: 1000 },
+        blanks,
+      ]])
+    );
+    const s = await asUser(ALICE, () => call('create_session', [quiz, 'PLY234']));
+    gameId = s.session.id;
+    host = s.host_token;
+    ann = await asAnon(() => call('join_session_by_code', ['PLY234', 'Ann']));
+  });
+
+  it('before a question ends, its answers are not sent', async () => {
+    await setStatus('question', 0, true);
+    const qs = await questionsFor(ann);
+    expect(qs).toHaveLength(4);
+    expect(qs[0]).toMatchObject({ prompt: 'Capitale?', options: ['Roma', 'Parigi', 'Berlino'], correct_index: -1, correct_indices: null, many_right: true, solution_image_url: null });
+    expect(qs[1].open_answers).toBeNull();
+    expect(qs[2]).toMatchObject({ slider_answer: null, slider_min: 0, slider_max: 100 });
+    expect(JSON.stringify(qs)).not.toMatch(/Tevere|Parigi\}|France|"slider_answer":42/);
+  });
+
+  it('the missing words of a sentence arrive masked, with only the hinted letters', async () => {
+    await setStatus('question', 3, true);
+    expect((await questionsFor(ann))[3].prompt).toBe('La capitale della {{F______}} è {{P_____}}');
+    await db.query(`update sessions set question_started_at = clock_timestamp() - interval '11 seconds' where id = $1`, [gameId]);
+    expect((await questionsFor(ann))[3].prompt).toBe('La capitale della {{Fra____}} è {{Par___}}');
+    await db.query(`update sessions set question_started_at = clock_timestamp() - interval '600 seconds' where id = $1`, [gameId]);
+    expect((await questionsFor(ann))[3].prompt).toBe('La capitale della {{Franci_}} è {{Parig_}}');
+  });
+
+  it('once a question ends, its answers arrive; later ones stay hidden', async () => {
+    await setStatus('leaderboard', 0);
+    const qs = await questionsFor(ann);
+    expect(qs[0]).toMatchObject({ correct_index: 1, correct_indices: [1, 2], solution_image_url: 'https://x.test/sol.jpg' });
+    expect(qs[1].open_answers).toBeNull();
+    await setStatus('finished', 3);
+    const all = await questionsFor(ann);
+    expect(all[1].open_answers).toEqual(['Tevere']);
+    expect(all[3].prompt).toBe(blanks.prompt);
+  });
+
+  it('only players of the game receive them', async () => {
+    expect(await failure(asAnon(() => call('player_get_questions', [gameId, ann.player.id, NIL])))).toContain('invalid_player');
+    expect(await failure(asAnon(() => call('player_get_questions', [gameId, eve.player.id, eve.token])))).toContain('invalid_player');
+  });
+
+  // KNOWN LIMIT: a guest's quiz stays readable from the questions table (the guest editor
+  // reads it), so in games of guest quizzes a player can still read the answers.
+  it.fails('in a game of a guest quiz, the answers cannot be read from the table', async () => {
+    const res = await asAnon(() => db.query(`select correct_index from questions where quiz_id = $1`, [guestQuiz.quiz.id]));
+    expect(res.rows).toHaveLength(0);
   });
 });

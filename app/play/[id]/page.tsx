@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Check, X, Trophy, Zap, Users, Loader2, Info, ArrowRight, ArrowUp, ArrowDown, Type, GripVertical } from 'lucide-react';
 import { isRightOption, supabase, type Session, type Player, type Question } from '@/lib/supabase';
-import { getPlayerLobbyCode, getPlayerStats, submitAnswer as submitAnswerRpc, type AnswerPayload, type PlayerQuestionStats } from '@/lib/game-api';
+import { getPlayerLobbyCode, getPlayerQuestions, getPlayerStats, submitAnswer as submitAnswerRpc, type AnswerPayload, type PlayerQuestionStats } from '@/lib/game-api';
 import { HeaderEnd } from '@/components/header-controls';
 import { Button } from '@/components/ui/button';
 import { RangeInput } from '@/components/ui/range-input';
@@ -70,9 +70,9 @@ export default function PlayPage() {
       router.push('/');
       return;
     }
-    const [{ data: pl }, { data: qs }, { data: pls }] = await Promise.all([
+    const [{ data: pl }, qs, { data: pls }] = await Promise.all([
       supabase.from('players').select('*').eq('id', playerId).maybeSingle(),
-      supabase.from('questions').select('*').eq('quiz_id', session.quiz_id).order('position', { ascending: true }),
+      getPlayerQuestions(sessionId, playerId, session.quiz_id),
       supabase.from('players').select('*').eq('session_id', sessionId).order('score', { ascending: false }),
     ]);
     if (!pl) {
@@ -83,7 +83,7 @@ export default function PlayPage() {
     setSession(session);
     setPlayer(pl as Player);
     // One order of the answers per game, the same the host shows.
-    setQuestions(((qs || []) as Question[]).map((x) => shuffleOptions(x, `${sessionId}:${x.id}`)));
+    setQuestions(qs.map((x) => shuffleOptions(x, `${sessionId}:${x.id}`)));
     setPlayers((pls || []) as Player[]);
     setLoading(false);
   }, [sessionId, router, toast]);
@@ -205,6 +205,28 @@ export default function PlayPage() {
       alive = false;
     };
   }, [sessionId, session?.status, session?.current_question_index]);
+
+  // Answers arrive only when a question ends: read the questions again at every change of
+  // state, and while a fill-the-blanks question gives a letter every few seconds.
+  useEffect(() => {
+    if (!session) return;
+    const playerId = sessionStorage.getItem(`player:${sessionId}`);
+    if (!playerId) return;
+    let alive = true;
+    const refresh = () =>
+      getPlayerQuestions(sessionId, playerId, session.quiz_id).then((qs) => {
+        if (alive && qs.length) setQuestions(qs.map((x) => shuffleOptions(x, `${sessionId}:${x.id}`)));
+      });
+    refresh();
+    const q = questions[session.current_question_index];
+    const every = q?.type === 'blanks' && session.status === 'question' ? Number(q.reveal_config?.letter_every_ms ?? 0) : 0;
+    const timer = every >= 1000 ? setInterval(refresh, every) : null;
+    return () => {
+      alive = false;
+      if (timer) clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, session?.status, session?.current_question_index, session?.question_started_at]);
 
   // Countdown timer
   useEffect(() => {

@@ -112,6 +112,8 @@ export type Question = {
   shuffle_options: boolean;
   /** Optional picture shown with the solution. */
   solution_image_url: string | null;
+  /** Sent to players instead of correct_indices while a question runs: several answers are right. */
+  many_right?: boolean;
   /** Set only on this device after shuffling: original index of each option shown. */
   option_order?: number[];
   created_at: string;

@@ -7,6 +7,7 @@ import {
   type Quiz,
   type Session,
   type Player,
+  type Question,
 } from '@/lib/supabase';
 
 export type ApiError = { message: string; code?: string };
@@ -236,4 +237,18 @@ export async function getPlayerStats(sessionId: string, playerId: string): Promi
   if (!token) return [];
   const { data, error } = await supabase.rpc('player_game_stats', { p_session_id: sessionId, p_player_id: playerId, p_token: token });
   return error || !data ? [] : (data as PlayerQuestionStats[]);
+}
+
+/**
+ * The questions of a game for this player: questions that have not ended come without
+ * their answers. Before the database has player_get_questions, it reads the table as before.
+ */
+export async function getPlayerQuestions(sessionId: string, playerId: string, quizId: string): Promise<Question[]> {
+  const token = getPlayerToken(sessionId);
+  if (token) {
+    const { data, error } = await supabase.rpc('player_get_questions', { p_session_id: sessionId, p_player_id: playerId, p_token: token });
+    if (!error && data) return data as Question[];
+  }
+  const { data } = await supabase.from('questions').select('*').eq('quiz_id', quizId).order('position', { ascending: true });
+  return (data ?? []) as Question[];
 }

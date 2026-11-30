@@ -16,7 +16,7 @@ const COLORS = [
 ];
 
 /** True when a multiple choice question has several right answers. */
-export const hasManyRight = (q: Pick<Question, 'type' | 'correct_indices'>) => q.type === 'mc' && (q.correct_indices?.length ?? 0) > 0;
+export const hasManyRight = (q: Pick<Question, 'type' | 'correct_indices' | 'many_right'>) => q.type === 'mc' && (!!q.many_right || (q.correct_indices?.length ?? 0) > 0);
 
 /**
  * Multiple choice with several right answers: tap options to pick them (tap again to drop
