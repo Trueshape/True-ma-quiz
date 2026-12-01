@@ -410,7 +410,7 @@ export default function QuizEditorPage() {
       <div className="relative z-10 max-w-5xl mx-auto px-6 py-8">
         <div className="flex gap-6 items-start">
           {/* Sticky left sidebar — question type buttons */}
-          <div className="hidden md:flex flex-col gap-2 w-48 shrink-0">
+          <div className="hidden md:flex flex-col gap-2 w-48 shrink-0 sticky top-20">
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 px-1">Add question</p>
             {([
               { type: 'info' as QuestionType, icon: <Info className="w-4 h-4" />, label: 'Info page' },
