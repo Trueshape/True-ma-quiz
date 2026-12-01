@@ -231,6 +231,19 @@ export default function QuizEditorPage() {
     setQuestions((qs) => qs.filter((_, i) => i !== idx).map((q, i) => ({ ...q, position: i })));
   };
 
+  // Drag a card by its handle and drop it on another card to put it there.
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const placeQuestion = (from: number, to: number) => {
+    if (from === to) return;
+    setQuestions((qs) => {
+      const next = [...qs];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return next.map((q, i) => ({ ...q, position: i }));
+    });
+  };
+
   const moveQuestion = (idx: number, dir: -1 | 1) => {
     setQuestions((qs) => {
       const next = [...qs];
@@ -491,6 +504,21 @@ export default function QuizEditorPage() {
                   onRemove={() => removeQuestion(idx)}
                   onDuplicate={() => duplicateQuestion(idx)}
                   onMove={(dir) => moveQuestion(idx, dir)}
+                  drag={{
+                    dragging: dragFrom === idx,
+                    over: dragFrom !== null && dragOver === idx && dragFrom !== idx,
+                    onStart: () => setDragFrom(idx),
+                    onOver: () => setDragOver(idx),
+                    onDrop: () => {
+                      if (dragFrom !== null) placeQuestion(dragFrom, idx);
+                      setDragFrom(null);
+                      setDragOver(null);
+                    },
+                    onEnd: () => {
+                      setDragFrom(null);
+                      setDragOver(null);
+                    },
+                  }}
                 />
               ))}
             </div>
@@ -530,7 +558,7 @@ const OPTION_COLORS = [
 ];
 
 function QuestionCard({
-  question, index, total, onChange, onRemove, onDuplicate, onMove,
+  question, index, total, onChange, onRemove, onDuplicate, onMove, drag,
 }: {
   question: QuestionDraft;
   index: number;
@@ -539,6 +567,7 @@ function QuestionCard({
   onRemove: () => void;
   onDuplicate: () => void;
   onMove: (dir: -1 | 1) => void;
+  drag: { dragging: boolean; over: boolean; onStart: () => void; onOver: () => void; onDrop: () => void; onEnd: () => void };
 }) {
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [startTimeInput, setStartTimeInput] = useState(formatTimeMs(question.video_start_ms));
@@ -586,21 +615,50 @@ function QuestionCard({
   };
 
   return (
-    <Card className="animate-slide-up">
+    <Card
+      data-testid="question-card"
+      className={cn('animate-slide-up transition-opacity', drag.dragging && 'opacity-40', drag.over && 'ring-2 ring-primary')}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        drag.onOver();
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        drag.onDrop();
+      }}
+    >
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <GripVertical className="w-4 h-4 text-muted-foreground" />
+            <span
+              role="button"
+              tabIndex={-1}
+              aria-label="Drag to move the question"
+              title="Drag to move the question"
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', String(index));
+                const card = (e.currentTarget as HTMLElement).closest('[data-testid="question-card"]');
+                if (card) e.dataTransfer.setDragImage(card, 24, 24);
+                drag.onStart();
+              }}
+              onDragEnd={drag.onEnd}
+              className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground"
+            >
+              <GripVertical className="w-4 h-4" />
+            </span>
             <span className="text-sm font-semibold text-muted-foreground">Q{index + 1}</span>
             <span className={cn('text-xs px-2 py-0.5 rounded-full', typeColor)}>
               {typeLabel}
             </span>
           </div>
           <div className="flex items-center gap-1">
-            <Button variant="ghost" size="icon" className="h-8 w-8" disabled={index === 0} onClick={() => onMove(-1)}>
+            <Button variant="ghost" size="icon" className="h-8 w-8" disabled={index === 0} onClick={() => onMove(-1)} title="Move question up" aria-label="Move question up">
               <span className="text-xs">↑</span>
             </Button>
-            <Button variant="ghost" size="icon" className="h-8 w-8" disabled={index === total - 1} onClick={() => onMove(1)}>
+            <Button variant="ghost" size="icon" className="h-8 w-8" disabled={index === total - 1} onClick={() => onMove(1)} title="Move question down" aria-label="Move question down">
               <span className="text-xs">↓</span>
             </Button>
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onDuplicate} title="Duplicate question" aria-label="Duplicate question">

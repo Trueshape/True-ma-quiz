@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { cleanup, render, screen } from './helpers/render';
+import { fireEvent } from '@testing-library/dom';
 
 const data = vi.hoisted(() => {
   const base = {
@@ -70,5 +71,33 @@ describe('editor question cards', () => {
     await screen.findByDisplayValue('Seconda');
     await user.click(screen.getAllByRole('button', { name: 'Delete question' })[0]);
     expect(startFields()).toEqual(['01:30']);
+  });
+});
+
+describe('moving questions', () => {
+  const prompts = () => (screen.getAllByPlaceholderText(/Type your question/) as HTMLInputElement[]).map((i) => i.value);
+  const dataTransfer = { setData: () => {}, getData: () => '', setDragImage: () => {}, effectAllowed: '', dropEffect: '' };
+
+  it('dragging a question by its handle onto another moves it there', async () => {
+    render(<QuizEditorPage />);
+    await screen.findByDisplayValue('Seconda');
+    expect(prompts()).toEqual(['Prima', 'Seconda']);
+    const handle = screen.getAllByRole('button', { name: 'Drag to move the question' })[0];
+    const target = screen.getAllByTestId('question-card')[1];
+    fireEvent.dragStart(handle, { dataTransfer });
+    fireEvent.dragOver(target, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+    fireEvent.dragEnd(handle, { dataTransfer });
+    expect(prompts()).toEqual(['Seconda', 'Prima']);
+  });
+
+  it('the arrows still move a question up and down', async () => {
+    const user = userEvent.setup();
+    render(<QuizEditorPage />);
+    await screen.findByDisplayValue('Seconda');
+    await user.click(screen.getAllByRole('button', { name: 'Move question down' })[0]);
+    expect(prompts()).toEqual(['Seconda', 'Prima']);
+    await user.click(screen.getAllByRole('button', { name: 'Move question up' })[1]);
+    expect(prompts()).toEqual(['Prima', 'Seconda']);
   });
 });
