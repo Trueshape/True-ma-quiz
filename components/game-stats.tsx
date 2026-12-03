@@ -139,7 +139,7 @@ export function PlayerGameSummary({ stats, questions }: { stats: PlayerQuestionS
         <h3 className="text-sm font-semibold text-muted-foreground mb-1 flex items-center gap-2">
           <BarChart3 className="w-4 h-4" /> YOUR GAME
         </h3>
-        <p className="text-sm mb-4">You got <span className="font-bold">{mine}</span> of {total} questions right.</p>
+        <p className="text-sm mb-4">You got <span className="font-bold">{mine}</span> of {total} question{total === 1 ? '' : 's'} right.</p>
         <div className="space-y-3">
           {stats.map((s) => {
             const q = questions[s.question_index];

@@ -405,7 +405,7 @@ export default function QuizEditorPage() {
             <HeaderBack href="/dashboard" label="Back to my quizzes" />
             <div>
               <h1 className="text-xl font-bold">Edit quiz</h1>
-              <p className="text-xs text-muted-foreground">{questions.length} questions</p>
+              <p className="text-xs text-muted-foreground">{questions.length} question{questions.length === 1 ? '' : 's'}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">

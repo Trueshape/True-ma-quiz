@@ -165,6 +165,24 @@ export default function HostPage() {
     setShowCorrect(false);
   }, [session?.current_question_index]);
 
+  const update = async (u: HostUpdate): Promise<boolean> => {
+    const { error } = await hostUpdate(sessionId, u);
+    if (error) {
+      toast({
+        title: 'Action failed',
+        description: error.message === 'invalid_host' ? 'This game can only be controlled from the device that created it.' : error.message,
+        variant: 'destructive',
+      });
+      return false;
+    }
+    return true;
+  };
+
+  const toLeaderboard = async () => {
+    if (!session) return;
+    if (await update({ status: 'leaderboard' })) setShowCorrect(true);
+  };
+
   // Countdown timer for question phase (skip info pages)
   useEffect(() => {
     if (!session || session.status !== 'question') {
@@ -193,19 +211,6 @@ export default function HostPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.status, session?.current_question_index, session?.question_started_at]);
 
-  const update = async (u: HostUpdate): Promise<boolean> => {
-    const { error } = await hostUpdate(sessionId, u);
-    if (error) {
-      toast({
-        title: 'Action failed',
-        description: error.message === 'invalid_host' ? 'This game can only be controlled from the device that created it.' : error.message,
-        variant: 'destructive',
-      });
-      return false;
-    }
-    return true;
-  };
-
   const startGame = async () => {
     if (players.length === 0) {
       toast({ title: 'No players yet', description: 'Wait for at least one player to join.', variant: 'destructive' });
@@ -217,11 +222,6 @@ export default function HostPage() {
     }
     // Info pages are shown too: the host moves on with Continue.
     await update({ status: 'question', questionIndex: 0, startTimer: true, setStarted: true });
-  };
-
-  const toLeaderboard = async () => {
-    if (!session) return;
-    if (await update({ status: 'leaderboard' })) setShowCorrect(true);
   };
 
   // Info pages included: they're handled by the info view with a Continue button

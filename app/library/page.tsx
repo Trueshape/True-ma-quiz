@@ -218,7 +218,7 @@ export default function LibraryPage() {
                     )}
                     <div className="flex items-center gap-3 text-xs text-muted-foreground mb-4">
                       <span className="flex items-center gap-1">
-                        <Zap className="w-3.5 h-3.5" /> {quiz.question_count} questions
+                        <Zap className="w-3.5 h-3.5" /> {quiz.question_count} question{quiz.question_count === 1 ? '' : 's'}
                       </span>
                       <span className="flex items-center gap-1 text-emerald-400">
                         <Globe className="w-3 h-3" /> Public

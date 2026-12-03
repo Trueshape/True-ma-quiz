@@ -213,7 +213,7 @@ export default function DashboardPage() {
       toast({ title: 'Import failed', description: saveErr.message, variant: 'destructive' });
       throw saveErr;
     }
-    toast({ title: 'Quiz imported', description: `${parsed.questions.length} questions added to "${parsed.title}"` });
+    toast({ title: 'Quiz imported', description: `${parsed.questions.length} question${parsed.questions.length === 1 ? '' : 's'} added to "${parsed.title}"` });
     load();
   };
 
@@ -409,7 +409,7 @@ export default function DashboardPage() {
                 <CardContent className="pt-0 flex flex-col gap-3 mt-auto">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span className="flex items-center gap-1">
-                      <Zap className="w-3.5 h-3.5" /> {quiz.question_count} questions
+                      <Zap className="w-3.5 h-3.5" /> {quiz.question_count} question{quiz.question_count === 1 ? '' : 's'}
                     </span>
                     {!isGuest && (
                       <div className="flex items-center gap-2">

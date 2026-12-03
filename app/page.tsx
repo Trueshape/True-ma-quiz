@@ -204,11 +204,9 @@ export default function Home() {
               and watch the leaderboard update in real time as players race to answer.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Link href="/library">
-                <Button size="lg" variant="outline" className="gap-2 text-base h-12 px-6">
-                  Browse quizzes
-                </Button>
-              </Link>
+              <Button asChild size="lg" variant="outline" className="gap-2 text-base h-12 px-6">
+                <Link href="/library">Browse quizzes</Link>
+              </Button>
               <Button size="lg" className="gap-2 text-base h-12 px-6" onClick={handleCreateQuiz}>
                 {isLoggedIn ? 'My quizzes' : 'Create a quiz'}
               </Button>
