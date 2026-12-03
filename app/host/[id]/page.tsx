@@ -4,7 +4,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Users, Play, ArrowRight, Trophy, Check, X, RotateCcw, Share2, Info, Sliders, Type } from 'lucide-react';
 import { isRightOption, supabase, type Session, type Player, type Question, type Quiz } from '@/lib/supabase';
-import { getGameStats, getHostCode, getHostToken, hostUpdate, type HostUpdate, type QuestionStats } from '@/lib/game-api';
+import { getGameStats, getHostCode, getServerOffset, getHostToken, hostUpdate, type HostUpdate, type QuestionStats } from '@/lib/game-api';
 import { HeaderBack, HeaderEnd } from '@/components/header-controls';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -35,6 +35,7 @@ export default function HostPage() {
   const [stats, setStats] = useState<QuestionStats[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const questionStartRef = useRef<number>(0);
+  const serverOffsetRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const load = useCallback(async () => {
@@ -66,6 +67,7 @@ export default function HostPage() {
 
   useEffect(() => {
     load();
+    getServerOffset().then((o) => { serverOffsetRef.current = o; });
   }, [load]);
 
   // Start game music when game starts, menu music when in lobby/finished.
@@ -111,6 +113,21 @@ export default function HostPage() {
   const sessionLoaded = session !== null;
   useEffect(() => {
     if (!sessionLoaded) return;
+    // Realtime does not replay missed changes: read the game again after every (re)connection
+    // and when the page comes back.
+    let alive = true;
+    const resync = async () => {
+      const [{ data: s }, { data: pls }] = await Promise.all([
+        supabase.from('sessions').select('*').eq('id', sessionId).maybeSingle(),
+        supabase.from('players').select('*').eq('session_id', sessionId).order('score', { ascending: false }),
+      ]);
+      if (!alive) return;
+      if (s) setSession(s as Session);
+      if (pls) setPlayers(pls as Player[]);
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') resync(); };
+    document.addEventListener('visibilitychange', onVisible);
+
     const playerChannel = supabase
       .channel(`host-players-${sessionId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `session_id=eq.${sessionId}` },
@@ -133,9 +150,11 @@ export default function HostPage() {
           setSession(payload.new as Session);
         }
       )
-      .subscribe();
+      .subscribe((status) => { if (status === 'SUBSCRIBED') resync(); });
 
     return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVisible);
       supabase.removeChannel(playerChannel);
       supabase.removeChannel(sessionChannel);
     };
@@ -154,11 +173,12 @@ export default function HostPage() {
     }
     const currentQ = questions[session.current_question_index];
     if (!currentQ || currentQ.type === 'info') return;
-    questionStartRef.current = new Date(session.question_started_at || Date.now()).getTime();
+    questionStartRef.current = session.question_started_at ? new Date(session.question_started_at).getTime() : Date.now() + serverOffsetRef.current;
     setTimeLeft(currentQ.time_limit_ms);
 
     timerRef.current = setInterval(() => {
-      const elapsed = Date.now() - questionStartRef.current;
+      // Server clock: question_started_at is database time.
+      const elapsed = Date.now() + serverOffsetRef.current - questionStartRef.current;
       const remaining = Math.max(0, currentQ.time_limit_ms - elapsed);
       setTimeLeft(remaining);
       if (remaining <= 0) {
@@ -186,24 +206,17 @@ export default function HostPage() {
     return true;
   };
 
-  const nextPlayableIndex = (from: number) => {
-    let idx = from;
-    while (idx < questions.length && questions[idx].type === 'info') idx++;
-    return idx;
-  };
-
   const startGame = async () => {
     if (players.length === 0) {
       toast({ title: 'No players yet', description: 'Wait for at least one player to join.', variant: 'destructive' });
       return;
     }
-    // Skip leading info pages
-    const startIdx = nextPlayableIndex(0);
-    if (startIdx >= questions.length) {
+    if (!questions.some((q) => q.type !== 'info')) {
       toast({ title: 'No playable questions', variant: 'destructive' });
       return;
     }
-    await update({ status: 'question', questionIndex: startIdx, startTimer: true, setStarted: true });
+    // Info pages are shown too: the host moves on with Continue.
+    await update({ status: 'question', questionIndex: 0, startTimer: true, setStarted: true });
   };
 
   const toLeaderboard = async () => {
@@ -211,10 +224,10 @@ export default function HostPage() {
     if (await update({ status: 'leaderboard' })) setShowCorrect(true);
   };
 
-  // Skip info pages — they're handled by the info view with a Continue button
+  // Info pages included: they're handled by the info view with a Continue button
   const nextQuestion = async () => {
     if (!session) return;
-    const nextIdx = nextPlayableIndex(session.current_question_index + 1);
+    const nextIdx = session.current_question_index + 1;
     if (nextIdx >= questions.length) {
       await update({ status: 'finished', setFinished: true });
       return;

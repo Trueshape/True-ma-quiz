@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Check, X, Trophy, Zap, Users, Loader2, Info, ArrowRight, ArrowUp, ArrowDown, Type, GripVertical } from 'lucide-react';
 import { isRightOption, supabase, type Session, type Player, type Question } from '@/lib/supabase';
-import { getPlayerLobbyCode, getPlayerQuestions, getPlayerStats, submitAnswer as submitAnswerRpc, type AnswerPayload, type PlayerQuestionStats } from '@/lib/game-api';
+import { getPlayerLobbyCode, getServerOffset, getPlayerQuestions, getPlayerStats, submitAnswer as submitAnswerRpc, type AnswerPayload, type PlayerQuestionStats } from '@/lib/game-api';
 import { HeaderEnd } from '@/components/header-controls';
 import { Button } from '@/components/ui/button';
 import { RangeInput } from '@/components/ui/range-input';
@@ -54,6 +54,7 @@ export default function PlayPage() {
   const [lastCorrect, setLastCorrect] = useState<boolean | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const questionStartRef = useRef<number>(0);
+  const serverOffsetRef = useRef(0);
   const answeredRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -90,6 +91,7 @@ export default function PlayPage() {
 
   useEffect(() => {
     load();
+    getServerOffset().then((o) => { serverOffsetRef.current = o; });
   }, [load]);
 
   // Start game music when game starts, menu music when in lobby/finished.
@@ -147,27 +149,46 @@ export default function PlayPage() {
   // Real-time subscriptions
   useEffect(() => {
     if (!session) return;
+    const applySession = (newSess: Session) => {
+      if (newSess.current_question_index !== session.current_question_index || newSess.status !== session.status) {
+        setChosenIndex(null);
+        setChosenMany([]);
+        setSliderValue(null);
+        setReorderOrder([]);
+        setOpenText('');
+        setBlankTexts([]);
+        setHasAnswered(false);
+        answeredRef.current = false;
+        setLastPoints(null);
+        setLastCorrect(null);
+      }
+      setSession(newSess);
+    };
+    // Realtime does not replay missed changes: read the game again after every (re)connection
+    // and when the page comes back (phone unlocked, tab shown).
+    let alive = true;
+    const resync = async () => {
+      const [{ data: s }, { data: pls }] = await Promise.all([
+        supabase.from('sessions').select('*').eq('id', sessionId).maybeSingle(),
+        supabase.from('players').select('*').eq('session_id', sessionId).order('score', { ascending: false }),
+      ]);
+      if (!alive) return;
+      if (s) applySession(s as Session);
+      if (pls) {
+        setPlayers(pls as Player[]);
+        const me = (pls as Player[]).find((x) => x.id === player?.id);
+        if (me) setPlayer(me);
+      }
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') resync(); };
+    document.addEventListener('visibilitychange', onVisible);
+
     const sessionChannel = supabase
       .channel(`play-session-${sessionId}`)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sessions', filter: `id=eq.${sessionId}` },
-        (payload) => {
-          const newSess = payload.new as Session;
-          if (newSess.current_question_index !== session.current_question_index || newSess.status !== session.status) {
-            setChosenIndex(null);
-            setChosenMany([]);
-            setSliderValue(null);
-            setReorderOrder([]);
-            setOpenText('');
-            setBlankTexts([]);
-            setHasAnswered(false);
-            answeredRef.current = false;
-            setLastPoints(null);
-            setLastCorrect(null);
-          }
-          setSession(newSess);
-        }
+        (payload) => applySession(payload.new as Session)
       )
-      .subscribe();
+      .subscribe((status) => { if (status === 'SUBSCRIBED') resync(); });
 
     const playersChannel = supabase
       .channel(`play-players-${sessionId}`)
@@ -187,6 +208,8 @@ export default function PlayPage() {
       .subscribe();
 
     return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVisible);
       supabase.removeChannel(sessionChannel);
       supabase.removeChannel(playersChannel);
     };
@@ -236,11 +259,12 @@ export default function PlayPage() {
     }
     const currentQ = questions[session.current_question_index];
     if (!currentQ || currentQ.type === 'info') return;
-    questionStartRef.current = new Date(session.question_started_at || Date.now()).getTime();
+    questionStartRef.current = session.question_started_at ? new Date(session.question_started_at).getTime() : Date.now() + serverOffsetRef.current;
     setTimeLeft(currentQ.time_limit_ms);
 
     timerRef.current = setInterval(() => {
-      const elapsed = Date.now() - questionStartRef.current;
+      // Server clock: question_started_at is database time.
+      const elapsed = Date.now() + serverOffsetRef.current - questionStartRef.current;
       const remaining = Math.max(0, currentQ.time_limit_ms - elapsed);
       setTimeLeft(remaining);
       if (remaining <= 0 && !answeredRef.current) {

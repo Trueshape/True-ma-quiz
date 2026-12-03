@@ -62,7 +62,7 @@ export default function JoinPage() {
   };
 
   return (
-    <div className="min-h-screen bg-grid relative flex items-center justify-center px-6">
+    <div className="min-h-screen bg-grid relative overflow-hidden flex items-center justify-center px-6">
       <div className="absolute top-1/3 left-1/4 w-72 h-72 bg-primary/20 rounded-full blur-3xl animate-float" />
       <div className="relative z-10 w-full max-w-md">
         <div className="flex items-center justify-end mb-4">

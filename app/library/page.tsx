@@ -101,7 +101,7 @@ export default function LibraryPage() {
     <div className="min-h-screen bg-grid relative">
       <div className="absolute top-0 right-0 w-96 h-96 bg-primary/20 rounded-full blur-3xl" />
       <div className="relative z-10 max-w-6xl mx-auto px-6 py-8">
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
           <div className="flex items-center gap-3">
             <div>
               <h1 className="text-2xl font-bold flex items-center gap-2">

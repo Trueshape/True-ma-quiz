@@ -1,5 +1,6 @@
+import { lookup } from 'node:dns/promises';
 import { createClient } from '@supabase/supabase-js';
-import { DEZOOM_STEP_MS, isAllowedImageUrl, renderBlocky, renderDezoom, type RevealSource } from '@/lib/reveal-render';
+import { DEZOOM_STEP_MS, isAllowedImageUrl, isPublicIp, normalizePicture, renderBlocky, renderDezoom, type RevealSource } from '@/lib/reveal-render';
 
 /*
   POST /api/reveal { sessionId, playerId, token } -> the revealed part of the running De-zoom
@@ -14,8 +15,14 @@ export const dynamic = 'force-dynamic';
 const MAX_BYTES = 10 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Pictures already downloaded, while this server instance lives (players ask every second).
+// Pictures already downloaded and normalized, while this server instance lives (players ask every second).
 const pictures = new Map<string, Buffer>();
+
+/** True when every address the host name resolves to is public (a public name can point inside). */
+async function resolvesToPublic(url: string): Promise<boolean> {
+  const addresses = await lookup(new URL(url).hostname, { all: true }).catch(() => []);
+  return addresses.length > 0 && addresses.every((a) => isPublicIp(a.address));
+}
 
 /** Downloads a picture, following at most 3 redirects, each to an allowed address. */
 async function getPicture(start: string): Promise<Buffer | null> {
@@ -23,7 +30,7 @@ async function getPicture(start: string): Promise<Buffer | null> {
   if (hit) return hit;
   let url = start;
   for (let hop = 0; hop < 4; hop++) {
-    if (!isAllowedImageUrl(url)) return null;
+    if (!isAllowedImageUrl(url) || !(await resolvesToPublic(url))) return null;
     const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8000) });
     if (res.status >= 300 && res.status < 400) {
       const next = res.headers.get('location');
@@ -34,9 +41,10 @@ async function getPicture(start: string): Promise<Buffer | null> {
     if (!res.ok || Number(res.headers.get('content-length') ?? 0) > MAX_BYTES) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > MAX_BYTES) return null;
+    const picture = await normalizePicture(buf);
     if (pictures.size >= 20) pictures.delete(pictures.keys().next().value as string);
-    pictures.set(start, buf);
-    return buf;
+    pictures.set(start, picture);
+    return picture;
   }
   return null;
 }

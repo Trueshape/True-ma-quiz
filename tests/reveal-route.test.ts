@@ -3,6 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc }) }));
+const lookup = vi.hoisted(() => vi.fn());
+vi.mock('node:dns/promises', () => ({ lookup }));
 
 import { POST } from '@/app/api/reveal/route';
 
@@ -18,6 +20,8 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.co');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-key');
   rpc.mockReset();
+  lookup.mockReset();
+  lookup.mockResolvedValue([{ address: '93.184.215.14', family: 4 }]);
   // A new picture address per test, so the in-memory picture cache does not hide a download.
   counter++;
   vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.startsWith('https://img.example.com/') ? new Response(new Uint8Array(picture)) : new Response('', { status: 404 }))));
@@ -70,6 +74,13 @@ describe('POST /api/reveal', () => {
     rpc.mockResolvedValue({ data: source(), error: null });
     expect((await ask(ids)).status).toBe(502);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not download from a public name that points to an internal address', async () => {
+    lookup.mockResolvedValue([{ address: '93.184.215.14', family: 4 }, { address: '10.0.0.5', family: 4 }]);
+    rpc.mockResolvedValue({ data: source(), error: null });
+    expect((await ask(ids)).status).toBe(502);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('says so when the server is not configured', async () => {

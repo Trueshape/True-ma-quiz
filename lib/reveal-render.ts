@@ -33,6 +33,29 @@ export function dezoomCrop(w: number, h: number, fx: number, fy: number, zoom: n
   return { left: Math.round(fx * (w - width)), top: Math.round(fy * (h - height)), width, height };
 }
 
+/** False for loopback, private, link-local, shared and multicast addresses (IPv4 and IPv6). */
+export function isPublicIp(ip: string): boolean {
+  const v = ip.toLowerCase();
+  if (v.includes(':')) {
+    if (v.startsWith('::ffff:')) return isPublicIp(v.slice(7));
+    return !(v === '::' || v === '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v) || v.startsWith('ff'));
+  }
+  const [a, b] = v.split('.').map(Number);
+  return !(a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224);
+}
+
+/** Pictures above this many pixels are refused before decoding (a small file can hide a huge picture). */
+export const MAX_INPUT_PIXELS = 40_000_000;
+
+/** A downloaded picture made upright and at most 3000 px a side, so each frame decodes a small JPEG. */
+export function normalizePicture(buf: Buffer): Promise<Buffer> {
+  return sharp(buf, { limitInputPixels: MAX_INPUT_PIXELS })
+    .rotate()
+    .resize({ width: 3000, height: 3000, fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 92 })
+    .toBuffer();
+}
+
 /** Only https pictures on public hosts: the server must not be made to read internal addresses. */
 export function isAllowedImageUrl(raw: string): boolean {
   let url: URL;
@@ -44,10 +67,7 @@ export function isAllowedImageUrl(raw: string): boolean {
   if (url.protocol !== 'https:' || url.username || url.password) return false;
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
-    const [a, b] = host.split('.').map(Number);
-    if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return false;
-  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host) && !isPublicIp(host)) return false;
   if (host.includes(':')) return false; // IPv6 literals: not needed for pictures, hard to vet
   return true;
 }

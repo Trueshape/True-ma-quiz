@@ -139,11 +139,14 @@ describe('cheating in a live game', () => {
   });
 
   it('huge answers are cut, not stored whole', async () => {
-    await asAnon(() => call('host_update_session', [sessionId, hostToken, 'question', 0, true, false, false, true]));
+    // Questions cannot change while a game runs: change them with the game back in the lobby.
+    await asAnon(() => call('host_update_session', [sessionId, hostToken, 'lobby', null, false, false, false, true]));
     await db.query(`update questions set type = 'open', open_answers = '{Parigi}' where quiz_id = $1`, [privateQuiz]);
+    await asAnon(() => call('host_update_session', [sessionId, hostToken, 'question', 0, true, false, false, false]));
     await asAnon(() => call('submit_answer', [sessionId, eve.player.id, eve.token, null, null, null, 'x'.repeat(100000), null, null]));
     const res = await db.query<{ n: number }>(`select length(open_text) as n from answers where player_id = $1`, [eve.player.id]);
     expect(res.rows[0].n).toBe(500);
+    await asAnon(() => call('host_update_session', [sessionId, hostToken, 'lobby', null, false, false, false, true]));
     await db.query(`update questions set type = 'mc', open_answers = null where quiz_id = $1`, [privateQuiz]);
   });
 

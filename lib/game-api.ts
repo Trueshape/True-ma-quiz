@@ -50,6 +50,23 @@ export async function getHostCode(sessionId: string): Promise<string | null> {
   return null;
 }
 
+let serverOffset: Promise<number> | null = null;
+
+/**
+ * Milliseconds to add to Date.now() to get the database time, so countdowns follow the server
+ * clock and not a device clock that is a few seconds off. 0 until the database has server_now.
+ */
+export function getServerOffset(): Promise<number> {
+  serverOffset ??= (async () => {
+    const before = Date.now();
+    const { data, error } = await supabase.rpc('server_now');
+    const after = Date.now();
+    if (error || typeof data !== 'string') return 0;
+    return new Date(data).getTime() - (before + after) / 2;
+  })().catch(() => 0);
+  return serverOffset;
+}
+
 // ─── sessions ─────────────────────────────────────────────────────────────────
 
 export async function createSession(quizId: string): Promise<{ session: Session | null; error: ApiError | null }> {

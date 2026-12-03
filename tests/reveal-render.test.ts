@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { dezoomCrop, isAllowedImageUrl, renderBlocky, renderDezoom, type RevealSource } from '@/lib/reveal-render';
+import { dezoomCrop, isAllowedImageUrl, isPublicIp, renderBlocky, renderDezoom, type RevealSource } from '@/lib/reveal-render';
 import { tileOrder } from '@/lib/reveal';
 
 // A 400 x 200 test picture: left half red, right half blue.
@@ -83,5 +83,14 @@ describe('Blocky on the server', () => {
     const end = await renderBlocky(picture, source({ elapsed_ms: 60000, reveal_config: { ...cfg, style: 'solid' } }));
     expect(near(await pixel(end, 100, 100), [255, 0, 0])).toBe(true);
     expect(near(await pixel(end, 300, 100), [0, 0, 255])).toBe(true);
+  });
+});
+
+describe('isPublicIp', () => {
+  it('refuses private, loopback and link-local addresses, IPv4 and IPv6', () => {
+    for (const ip of ['10.1.2.3', '127.0.0.1', '169.254.169.254', '172.20.0.1', '192.168.1.1', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1']) {
+      expect(isPublicIp(ip)).toBe(false);
+    }
+    for (const ip of ['93.184.215.14', '8.8.8.8', '2606:4700::1111']) expect(isPublicIp(ip)).toBe(true);
   });
 });

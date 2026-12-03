@@ -369,7 +369,11 @@ export default function QuizEditorPage() {
       rows
     );
     if (saveErr) {
-      toast({ title: 'Failed to save quiz', description: saveErr.message, variant: 'destructive' });
+      toast({
+        title: 'Failed to save quiz',
+        description: saveErr.message === 'quiz_in_live_game' ? 'A game of this quiz is running. Save again when it ends.' : saveErr.message,
+        variant: 'destructive',
+      });
       setSaving(false);
       return false;
     }
