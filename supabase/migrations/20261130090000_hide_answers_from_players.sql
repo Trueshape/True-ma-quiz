@@ -17,8 +17,12 @@
   - player_reveal_source: for the server only. It gives the picture of the running De-zoom
     or Blocky question to app/api/reveal, which sends players only the revealed part.
 
-  Known limit: a quiz made by a guest stays readable from the table (the guest editor reads
-  it), so in games of guest quizzes a determined player can still read the answers.
+  Known limits:
+  - A quiz made by a guest stays readable from the table (the guest editor reads it), so in
+    games of guest quizzes a determined player can still read the answers.
+  - A public quiz stays readable too, by choice: anyone can practice or host it, so its
+    answers can always be studied (the dashboard says so next to Public). Only private
+    quizzes keep answers secret until each question ends.
 
   Safe to run more than once. The new pages fall back to the old reads until it runs.
 */

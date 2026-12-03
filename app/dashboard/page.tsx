@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Plus, Zap, Trophy, Users, MoreVertical, Play, ArrowRight, MonitorPlay, Trash2, UserX, Globe, Lock, Twitter, Facebook, Upload } from 'lucide-react';
 import { supabase, type Quiz, getGuestSession, removeGuestQuizId } from '@/lib/supabase';
+import { HelpTip } from '@/components/help-tip';
 import { createQuiz as createQuizRpc, createSession, deleteQuiz, saveQuiz, setQuizPublic } from '@/lib/game-api';
 import { HeaderEnd } from '@/components/header-controls';
 import { getMyProfile } from '@/lib/profile';
@@ -262,7 +263,10 @@ export default function DashboardPage() {
       toast({ title: 'Failed to update visibility', description: error.message, variant: 'destructive' });
       return;
     }
-    toast({ title: newValue ? 'Quiz is now public' : 'Quiz is now private' });
+    toast({
+      title: newValue ? 'Quiz is now public' : 'Quiz is now private',
+      description: newValue ? 'Anyone can practice it, so its answers can be studied before a game.' : undefined,
+    });
     load();
   };
 
@@ -413,6 +417,9 @@ export default function DashboardPage() {
                           {quiz.is_public ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
                           {quiz.is_public ? 'Public' : 'Private'}
                         </span>
+                        <HelpTip label="About public quizzes">
+                          Anyone can practice or host a public quiz, so its answers can be studied before a game. For games where that matters, keep the quiz private: only you can host it, and players get each answer only when the question ends.
+                        </HelpTip>
                         <Switch
                           checked={!!quiz.is_public}
                           disabled={togglingPublic === quiz.id}
